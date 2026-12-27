@@ -1,6 +1,7 @@
 macOS grafičko sučelje za 7-Zip
 
-7-Zip Copyright (C) 1999-2026 Igor Pavlov
+> **Napomena:** Ovaj projekt je neovisno grafičko sučelje i nije službeno povezan s projektom 7-Zip niti s Igorom Pavlovom. 
+> 7-Zip je autorsko djelo: Copyright (C) 1999-2026 Igor Pavlov ([7-zip.org](https://7-zip.org)).
 
 Aplikacija je razvijena uz pomoć AI i slużi kao GUI za binarnu datoteku 7zz na hrvatskom jeziku. Xcode projekt je zasad samo postavljen za kompiliranje aplikacije za macOS 27.
 
