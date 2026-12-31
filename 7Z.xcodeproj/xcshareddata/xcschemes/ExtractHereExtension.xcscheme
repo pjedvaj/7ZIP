@@ -18,7 +18,8 @@
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "ACB5775530D6BA0B00171F13"
                BuildableName = "ExtractHereExtension.appex"
-               ReferencedContainer = "container:7ZIP.xcodeproj">
+               BlueprintName = "ExtractHereExtension"
+               ReferencedContainer = "container:7Z.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
          <BuildActionEntry
@@ -30,8 +31,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "000000000000000100000000"
-               BuildableName = "7ZIP.app"
-               ReferencedContainer = "container:7ZIP.xcodeproj">
+               BuildableName = "7Z.app"
+               BlueprintName = "7Z"
+               ReferencedContainer = "container:7Z.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -65,8 +67,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "000000000000000100000000"
-            BuildableName = "7ZIP.app"
-            ReferencedContainer = "container:7ZIP.xcodeproj">
+            BuildableName = "7Z.app"
+            BlueprintName = "7Z"
+            ReferencedContainer = "container:7Z.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
    </LaunchAction>
@@ -83,8 +86,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "000000000000000100000000"
-            BuildableName = "7ZIP.app"
-            ReferencedContainer = "container:7ZIP.xcodeproj">
+            BuildableName = "7Z.app"
+            BlueprintName = "7Z"
+            ReferencedContainer = "container:7Z.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

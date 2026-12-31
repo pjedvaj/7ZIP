@@ -21,6 +21,17 @@ class ArchiveManager: ObservableObject {
     @Published var errorMessage: String?
     @Published var needsPassword = false
 
+    static var appTempDirectory: URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("7ZAppTemp")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    static func cleanupTempDirectory() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("7ZAppTemp")
+        try? FileManager.default.removeItem(at: dir)
+    }
+
     var currentItems: [ArchiveItem] {
         var visibleItems: [String: ArchiveItem] = [:]
         let prefix = currentPath.isEmpty ? "" : currentPath + "/"
@@ -76,6 +87,15 @@ class ArchiveManager: ObservableObject {
     func openFolder(_ item: ArchiveItem) {
         guard item.isFolder else { return }
         currentPath = item.fullPath
+    }
+
+    func closeArchive() {
+        allRawItems = []
+        currentPath = ""
+        errorMessage = nil
+        needsPassword = false
+        isLoading = false
+        isProcessing = false
     }
 
     func loadArchive(at url: URL, password: String? = nil, keepPath: Bool = false) {
@@ -300,7 +320,7 @@ class ArchiveManager: ObservableObject {
             return
         }
 
-        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let tempDir = Self.appTempDirectory.appendingPathComponent(UUID().uuidString)
         try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
 
         let passArg = (password != nil && !password!.isEmpty) ? "-p\(password!)" : "-p"
@@ -329,6 +349,37 @@ class ArchiveManager: ObservableObject {
                 }
             }
         }
+    }
+
+    func extractItemsSynchronouslyForDrag(archiveURL: URL, items: [ArchiveItem], password: String? = nil) -> URL? {
+        guard let binaryURL = Bundle.main.url(forResource: "7zz", withExtension: nil), !items.isEmpty else {
+            return nil
+        }
+
+        let tempDir = Self.appTempDirectory.appendingPathComponent(UUID().uuidString)
+        try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+
+        let passArg = (password != nil && !password!.isEmpty) ? "-p\(password!)" : "-p"
+        var args = ["x", "-y", "-sccUTF-8", passArg, "-o\(tempDir.path)", archiveURL.path]
+        args.append(contentsOf: items.map { $0.fullPath })
+
+        let process = Process()
+        process.executableURL = binaryURL
+        process.arguments = args
+
+        do {
+            try process.run()
+            process.waitUntilExit()
+            if process.terminationStatus == 0 {
+                if items.count == 1, let first = items.first {
+                    return tempDir.appendingPathComponent(first.name)
+                }
+                return tempDir
+            }
+        } catch {
+            return nil
+        }
+        return nil
     }
 
     func compress(sources: [URL], to archiveURL: URL, format: String, password: String? = nil, volumeSize: String? = nil) {
@@ -454,8 +505,9 @@ class ArchiveManager: ObservableObject {
                     self.progress = 1.0
                     self.isProcessing = false
                     if process.terminationStatus != 0 {
-                        if errOutput.contains("Wrong password") {
-                            self.errorMessage = "Pogrešna lozinka!"
+                        if errOutput.contains("Wrong password") || errOutput.contains("Can not open encrypted archive") {
+                            self.needsPassword = true
+                            self.errorMessage = nil
                         } else if errOutput.contains("Unexpected end of data") || errOutput.contains("Headers Error") {
                             self.errorMessage = "Arhiva je nepotpuna ili nedostaje zadnji dio višedijelne arhive."
                         } else {

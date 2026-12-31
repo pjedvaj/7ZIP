@@ -24,21 +24,48 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if selectedArchive != nil {
-                HStack {
+            if let archiveURL = selectedArchive {
+                HStack(spacing: 6) {
                     Button(action: manager.navigateUp) {
                         Image(systemName: "arrow.up")
                     }
                     .disabled(manager.currentPath.isEmpty)
                     .help("Razina iznad")
 
-                    Text("/\(manager.currentPath)")
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 4) {
+                            Button(archiveURL.lastPathComponent) {
+                                selection.removeAll()
+                                manager.currentPath = ""
+                            }
+                            .buttonStyle(.plain)
+                            .fontWeight(manager.currentPath.isEmpty ? .semibold : .regular)
+
+                            let pathComponents = manager.currentPath.split(separator: "/").map(String.init)
+                            ForEach(Array(pathComponents.enumerated()), id: \.offset) { index, folder in
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+
+                                Button(folder) {
+                                    selection.removeAll()
+                                    manager.currentPath = pathComponents[0...index].joined(separator: "/")
+                                }
+                                .buttonStyle(.plain)
+                                .fontWeight(index == pathComponents.count - 1 ? .semibold : .regular)
+                            }
+                        }
                         .font(.system(.body, design: .monospaced))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.head)
-                    
+                    }
+
                     Spacer()
+
+                    Button(action: closeCurrentArchive) {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundColor(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Zatvori arhivu i vrati se na početni ekran")
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
@@ -51,10 +78,17 @@ struct ContentView: View {
                 VStack(spacing: 12) {
                     Text(error)
                         .foregroundColor(.red)
-                    if error.contains("lozinka") {
-                        Button("Unesi lozinku ponovno") {
-                            passwordInput = ""
-                            showPasswordPrompt = true
+                    
+                    HStack(spacing: 12) {
+                        if error.contains("lozinka") {
+                            Button("Unesi lozinku ponovno") {
+                                passwordInput = ""
+                                showPasswordPrompt = true
+                            }
+                        }
+                        
+                        Button("Zatvori arhivu") {
+                            closeCurrentArchive()
                         }
                     }
                 }
@@ -70,58 +104,19 @@ struct ContentView: View {
                     description: Text("Možeš koristiti i ikone u alatnoj traci.")
                 )
             } else {
-                Table(of: ArchiveItem.self, selection: $selection) {
-                    TableColumn("Naziv") { item in
-                        HStack {
-                            Image(systemName: item.isFolder ? "folder.fill" : "doc")
-                                .foregroundColor(item.isFolder ? .blue : .secondary)
-                            Text(item.name)
-                        }
-                    }
-                    TableColumn("Veličina", value: \.size)
-                        .width(min: 80, max: 120)
-                    TableColumn("Izmijenjeno", value: \.modified)
-                        .width(min: 140, max: 180)
-                } rows: {
-                    ForEach(manager.currentItems) { item in
-                        TableRow(item)
-                            .contextMenu {
-                                Button("Raspakiraj odabrano...") {
-                                    if !selection.contains(item.id) {
-                                        selection = [item.id]
-                                    }
-                                    chooseDestinationAndExtract()
-                                }
-                                
-                                if item.isFolder {
-                                    Button("Otvori mapu") {
-                                        selection.removeAll()
-                                        manager.openFolder(item)
-                                    }
-                                }
-                                
-                                Divider()
-                                
-                                Button("Obriši iz arhive", role: .destructive) {
-                                    if !selection.contains(item.id) {
-                                        selection = [item.id]
-                                    }
-                                    showDeleteConfirmation = true
-                                }
-                            }
-                    }
+                archiveTableView
+
+                Divider()
+                HStack {
+                    Text(statusBarText)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    
+                    Spacer()
                 }
-                .onKeyPress(.return) {
-                    openSelectedFolder()
-                    return .handled
-                }
-                .onKeyPress(.space) {
-                    triggerQuickLook()
-                    return .handled
-                }
-                .onDoubleClick {
-                    openSelectedFolder()
-                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(Color(NSColor.controlBackgroundColor))
             }
         }
         .frame(minWidth: 680, minHeight: 420)
@@ -152,109 +147,26 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showPasswordPrompt) {
-            VStack(spacing: 16) {
-                Text("Arhiva je zaštićena lozinkom")
-                    .font(.headline)
-                
-                SecureField("Unesi lozinku", text: $passwordInput)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 260)
-                    .onSubmit(submitPassword)
-                
-                HStack {
-                    Button("Odustani") {
-                        showPasswordPrompt = false
-                        pendingExtractDestination = nil
-                    }
-                    .keyboardShortcut(.cancelAction)
-                    
-                    Button("Potvrdi", action: submitPassword)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(passwordInput.isEmpty)
-                }
-            }
-            .padding(24)
+            passwordPromptSheet
         }
         .sheet(isPresented: $showCompressSheet) {
-            VStack(spacing: 16) {
-                Text("Nova arhiva (\(filesToCompress.count) stavki)")
-                    .font(.headline)
-                
-                Picker("Format:", selection: $compressFormat) {
-                    Text("7Z (najbolja kompresija)").tag("7z")
-                    Text("ZIP (najbolja kompatibilnost)").tag("zip")
+            CompressOptionsSheet(
+                itemsCount: filesToCompress.count,
+                format: $compressFormat,
+                password: $compressPassword,
+                volumeSize: $compressVolumeSize,
+                onCancel: { showCompressSheet = false },
+                onConfirm: {
+                    showCompressSheet = false
+                    chooseSaveLocationAndCompress()
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 300)
-                
-                SecureField("Lozinka (opcionalno)", text: $compressPassword)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 300)
-                
-                Picker("Podijeli na dijelove:", selection: $compressVolumeSize) {
-                    Text("Bez dijeljenja").tag("")
-                    Text("10 MB").tag("10m")
-                    Text("100 MB").tag("100m")
-                    Text("500 MB").tag("500m")
-                    Text("1 GB").tag("1g")
-                    Text("4 GB (FAT32)").tag("4g")
-                }
-                .frame(width: 300)
-                
-                HStack {
-                    Button("Odustani") {
-                        showCompressSheet = false
-                    }
-                    .keyboardShortcut(.cancelAction)
-                    
-                    Button("Spremi arhivu...") {
-                        showCompressSheet = false
-                        chooseSaveLocationAndCompress()
-                    }
-                    .keyboardShortcut(.defaultAction)
-                }
-            }
-            .padding(24)
+            )
         }
         .sheet(isPresented: $manager.isProcessing) {
-            VStack(spacing: 16) {
-                Text(manager.processTitle)
-                    .font(.headline)
-                
-                ProgressView(value: manager.progress)
-                    .progressViewStyle(.linear)
-                    .frame(width: 280)
-                
-                Text("\(Int(manager.progress * 100))%")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-            .padding(24)
+            processingSheet
         }
         .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button(action: selectFileToOpen) {
-                    Label("Otvori", systemImage: "folder.badge.plus")
-                }
-                
-                Button(action: selectFilesToCompress) {
-                    Label(selectedArchive == nil ? "Nova arhiva" : "Dodaj u arhivu", systemImage: "plus.rectangle.on.folder")
-                }
-                .disabled(manager.isProcessing)
-                
-                Button(action: chooseDestinationAndExtract) {
-                    Label(
-                        selection.isEmpty ? "Raspakiraj sve" : "Raspakiraj (\(selection.count))",
-                        systemImage: "arrow.down.doc"
-                    )
-                }
-                .disabled(selectedArchive == nil || manager.isProcessing)
-
-                Button(role: .destructive, action: { showDeleteConfirmation = true }) {
-                    Label("Obriši (\(selection.count))", systemImage: "trash")
-                }
-                .disabled(selectedArchive == nil || selection.isEmpty || manager.isProcessing)
-            }
+            toolbarContent
         }
         .confirmationDialog(
             "Trajno obrisati \(selection.count) stavki iz arhive?",
@@ -273,6 +185,201 @@ struct ContentView: View {
             }
             Button("Odustani", role: .cancel) {}
         }
+    }
+
+    private var archiveTableView: some View {
+        Table(of: ArchiveItem.self, selection: $selection) {
+            TableColumn("Naziv") { item in
+                HStack {
+                    Image(systemName: item.isFolder ? "folder.fill" : "doc")
+                        .foregroundColor(item.isFolder ? .blue : .secondary)
+                    Text(item.name)
+                }
+            }
+            TableColumn("Veličina", value: \.size)
+                .width(min: 80, max: 120)
+            TableColumn("Izmijenjeno", value: \.modified)
+                .width(min: 140, max: 180)
+        } rows: {
+            ForEach(manager.currentItems) { item in
+                TableRow(item)
+                    .itemProvider {
+                        createDragProvider(for: item)
+                    }
+                    .contextMenu {
+                        rowContextMenu(for: item)
+                    }
+            }
+        }
+        .onKeyPress(.return) {
+            openSelectedFolder()
+            return .handled
+        }
+        .onKeyPress(.space) {
+            triggerQuickLook()
+            return .handled
+        }
+        .onDoubleClick {
+            openSelectedFolder()
+        }
+    }
+
+    @ViewBuilder
+    private func rowContextMenu(for item: ArchiveItem) -> some View {
+        Button("Raspakiraj odabrano...") {
+            if !selection.contains(item.id) {
+                selection = [item.id]
+            }
+            chooseDestinationAndExtract()
+        }
+        
+        if item.isFolder {
+            Button("Otvori mapu") {
+                selection.removeAll()
+                manager.openFolder(item)
+            }
+        }
+        
+        Divider()
+        
+        Button("Obriši iz arhive", role: .destructive) {
+            if !selection.contains(item.id) {
+                selection = [item.id]
+            }
+            showDeleteConfirmation = true
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button(action: selectFileToOpen) {
+                Label("Otvori", systemImage: "folder.badge.plus")
+            }
+            .help("Otvori postojeću arhivu (7z, zip, rar...)")
+            
+            Button(action: selectFilesToCompress) {
+                Label(selectedArchive == nil ? "Nova arhiva" : "Dodaj u arhivu", systemImage: "plus.rectangle.on.folder")
+            }
+            .disabled(manager.isProcessing)
+            .help(selectedArchive == nil ? "Stvori novu arhivu od odabranih datoteka" : "Dodaj nove datoteke u otvorenu arhivu")
+            
+            Menu {
+                Button("Raspakiraj cijelu arhivu...") {
+                    selection.removeAll()
+                    chooseDestinationAndExtract()
+                }
+                
+                Button("Raspakiraj odabrano (\(selection.count))...") {
+                    chooseDestinationAndExtract()
+                }
+                .disabled(selection.isEmpty)
+            } label: {
+                Label(
+                    selection.isEmpty ? "Raspakiraj sve" : "Raspakiraj (\(selection.count))",
+                    systemImage: "arrow.down.doc"
+                )
+            } primaryAction: {
+                chooseDestinationAndExtract()
+            }
+            .disabled(selectedArchive == nil || manager.isProcessing)
+            .help(selection.isEmpty ? "Raspakiraj cijelu arhivu u odabranu mapu" : "Raspakiraj samo označene datoteke i mape")
+
+            Button(role: .destructive, action: { showDeleteConfirmation = true }) {
+                Label("Obriši (\(selection.count))", systemImage: "trash")
+            }
+            .disabled(selectedArchive == nil || selection.isEmpty || manager.isProcessing)
+            .help("Trajno obriši označene stavke iz arhive")
+        }
+    }
+
+    private var passwordPromptSheet: some View {
+        VStack(spacing: 16) {
+            Text("Arhiva je zaštićena lozinkom")
+                .font(.headline)
+            
+            SecureField("Unesi lozinku", text: $passwordInput)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 260)
+                .onSubmit(submitPassword)
+            
+            HStack {
+                Button("Odustani") {
+                    showPasswordPrompt = false
+                    pendingExtractDestination = nil
+                    manager.needsPassword = false
+                }
+                .keyboardShortcut(.cancelAction)
+                
+                Button("Potvrdi", action: submitPassword)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(passwordInput.isEmpty)
+            }
+        }
+        .padding(24)
+    }
+
+    private var processingSheet: some View {
+        VStack(spacing: 16) {
+            Text(manager.processTitle)
+                .font(.headline)
+            
+            ProgressView(value: manager.progress)
+                .progressViewStyle(.linear)
+                .frame(width: 280)
+            
+            Text("\(Int(manager.progress * 100))%")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+        .padding(24)
+    }
+
+    private var statusBarText: String {
+        let total = manager.currentItems.count
+        let selected = selection.count
+        
+        let totalText = total == 1 ? "1 stavka" : (total >= 2 && total <= 4 ? "\(total) stavke" : "\(total) stavki")
+        
+        if selected > 0 {
+            let selectedText = selected == 1 ? "1 označena" : (selected >= 2 && selected <= 4 ? "\(selected) označene" : "\(selected) označenih")
+            return "\(totalText) • \(selectedText)"
+        }
+        
+        return totalText
+    }
+
+    private func createDragProvider(for item: ArchiveItem) -> NSItemProvider {
+        guard let archiveURL = selectedArchive else {
+            return NSItemProvider()
+        }
+        
+        let itemsToDrag: [ArchiveItem]
+        if selection.contains(item.id) {
+            itemsToDrag = manager.currentItems.filter { selection.contains($0.id) }
+        } else {
+            itemsToDrag = [item]
+        }
+        
+        let provider = NSItemProvider()
+        provider.suggestedName = itemsToDrag.count == 1 ? itemsToDrag[0].name : "Raspakirano"
+        
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier, visibility: .all) { completion in
+            DispatchQueue.global(qos: .userInitiated).async {
+                if let extractedURL = manager.extractItemsSynchronouslyForDrag(
+                    archiveURL: archiveURL,
+                    items: itemsToDrag,
+                    password: archivePassword.isEmpty ? nil : archivePassword
+                ) {
+                    completion(extractedURL.dataRepresentation, nil)
+                } else {
+                    completion(nil, NSError(domain: "ArchiveDragError", code: 1))
+                }
+            }
+            return nil
+        }
+        
+        return provider
     }
     
     private func triggerQuickLook() {
@@ -308,6 +415,7 @@ struct ContentView: View {
         self.selectedArchive = targetURL
         self.selection.removeAll()
         self.archivePassword = ""
+        self.pendingExtractDestination = nil
         
         if let missingWarning = manager.checkMissingVolumes(for: targetURL) {
             manager.errorMessage = missingWarning
@@ -315,6 +423,14 @@ struct ContentView: View {
         }
         
         manager.loadArchive(at: targetURL)
+    }
+
+    private func closeCurrentArchive() {
+        selectedArchive = nil
+        selection.removeAll()
+        archivePassword = ""
+        pendingExtractDestination = nil
+        manager.closeArchive()
     }
     
     private func openSelectedFolder() {
@@ -330,6 +446,7 @@ struct ContentView: View {
     private func submitPassword() {
         showPasswordPrompt = false
         archivePassword = passwordInput
+        manager.needsPassword = false
         
         if let dest = pendingExtractDestination, let archiveURL = selectedArchive {
             pendingExtractDestination = nil
@@ -349,6 +466,7 @@ struct ContentView: View {
         panel.prompt = "Raspakiraj ovdje"
         
         if panel.runModal() == .OK, let destinationURL = panel.url {
+            pendingExtractDestination = destinationURL
             manager.extract(
                 archiveURL: archiveURL,
                 to: destinationURL,
@@ -459,6 +577,58 @@ struct ContentView: View {
     }
 }
 
+private struct CompressOptionsSheet: View {
+    let itemsCount: Int
+    @Binding var format: String
+    @Binding var password: String
+    @Binding var volumeSize: String
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+
+    private var countText: String {
+        if itemsCount == 1 { return "1 stavka" }
+        if itemsCount >= 2 && itemsCount <= 4 { return "\(itemsCount) stavke" }
+        return "\(itemsCount) stavki"
+    }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("Nova arhiva (\(countText))")
+                .font(.headline)
+            
+            Picker("Format:", selection: $format) {
+                Text("7Z (najbolja kompresija)").tag("7z")
+                Text("ZIP (najbolja kompatibilnost)").tag("zip")
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 300)
+            
+            SecureField("Lozinka (opcionalno)", text: $password)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 300)
+            
+            Picker("Podijeli na dijelove:", selection: $volumeSize) {
+                Text("Bez dijeljenja").tag("")
+                Text("10 MB").tag("10m")
+                Text("100 MB").tag("100m")
+                Text("500 MB").tag("500m")
+                Text("1 GB").tag("1g")
+                Text("4 GB (FAT32)").tag("4g")
+            }
+            .frame(width: 300)
+            
+            HStack {
+                Button("Odustani", action: onCancel)
+                    .keyboardShortcut(.cancelAction)
+                
+                Button("Spremi arhivu...", action: onConfirm)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24)
+    }
+}
+
 class QuickLookController: NSObject, QLPreviewPanelDataSource {
     static let shared = QuickLookController()
     var previewURL: URL?
@@ -538,4 +708,3 @@ private struct DoubleClickHandler: NSViewRepresentable {
         }
     }
 }
-

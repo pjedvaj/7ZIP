@@ -4,13 +4,24 @@
   },
   "groups" : [
     {
+      "blend-mode" : "normal",
+      "blur-material" : null,
       "layers" : [
         {
-          "blend-mode" : "lighten",
-          "fill" : "none",
-          "glass" : false,
-          "image-name" : "icon 3.jpg",
-          "name" : "icon 3"
+          "blend-mode" : "normal",
+          "fill" : {
+            "solid" : "extended-gray:0.00000,1.00000"
+          },
+          "glass" : true,
+          "image-name" : "icon 2.png",
+          "name" : "icon 2",
+          "position" : {
+            "scale" : 0.8,
+            "translation-in-points" : [
+              0,
+              0
+            ]
+          }
         }
       ],
       "shadow" : {

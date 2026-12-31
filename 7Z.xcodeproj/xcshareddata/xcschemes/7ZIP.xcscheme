@@ -16,8 +16,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "000000000000000100000000"
-               BuildableName = "7ZIP.app"
-               ReferencedContainer = "container:7ZIP.xcodeproj">
+               BuildableName = "7Z.app"
+               BlueprintName = "7Z"
+               ReferencedContainer = "container:7Z.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -45,8 +46,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "000000000000000100000000"
-            BuildableName = "7ZIP.app"
-            ReferencedContainer = "container:7ZIP.xcodeproj">
+            BuildableName = "7Z.app"
+            BlueprintName = "7Z"
+            ReferencedContainer = "container:7Z.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -61,8 +63,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "000000000000000100000000"
-            BuildableName = "7ZIP.app"
-            ReferencedContainer = "container:7ZIP.xcodeproj">
+            BuildableName = "7Z.app"
+            BlueprintName = "7Z"
+            ReferencedContainer = "container:7Z.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

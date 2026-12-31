@@ -17,7 +17,7 @@
       "kind": "folder",
       "path": "7ZIP",
       "target-membership": [
-        "7ZIP",
+        "7Z",
       ],
       "membership-exceptions": [
         {
@@ -51,16 +51,16 @@
       "kind": "group",
       "name": "Products",
       "children": [
-        { "path": "<PRODUCTS>/7ZIP.app", "id": "000000000000000000000120", "type": "wrapper.application", "index": false },
-        { "path": "<PRODUCTS>/ExtractHereExtension.appex", "id": "ACB5775630D6BA0B00171F13", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "7ZIP/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
+        { "path": "<PRODUCTS>/7Z.app", "id": "000000000000000000000120", "type": "wrapper.application", "index": false },
+        { "path": "<PRODUCTS>/ExtractHereExtension.appex", "id": "ACB5775630D6BA0B00171F13", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "7Z/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
       ],
     },
   ],
   "targets": [
     {
-      "name": "7ZIP",
+      "name": "7Z",
       "id": "000000000000000100000000",
-      "product": "Products/7ZIP.app",
+      "product": "Products/7Z.app",
       "product-type": "application",
       "dependencies": [
         "ExtractHereExtension",
