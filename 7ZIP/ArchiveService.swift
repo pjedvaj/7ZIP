@@ -32,6 +32,13 @@ class ArchiveManager: ObservableObject {
         try? FileManager.default.removeItem(at: dir)
     }
 
+    private func passwordArgument(for password: String?) -> String {
+        if let password = password, !password.isEmpty {
+            return "-p\(password)"
+        }
+        return "-p"
+    }
+
     var currentItems: [ArchiveItem] {
         var visibleItems: [String: ArchiveItem] = [:]
         let prefix = currentPath.isEmpty ? "" : currentPath + "/"
@@ -69,7 +76,7 @@ class ArchiveManager: ObservableObject {
 
         return visibleItems.values.sorted {
             if $0.isFolder != $1.isFolder {
-                return $0.isFolder && !$1.isFolder
+                return $0.isFolder
             }
             return $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
@@ -115,9 +122,7 @@ class ArchiveManager: ObservableObject {
         DispatchQueue.global(qos: .userInitiated).async {
             let process = Process()
             process.executableURL = binaryURL
-            
-            let passArg = (password != nil && !password!.isEmpty) ? "-p\(password!)" : "-p"
-            process.arguments = ["l", "-slt", "-sccUTF-8", passArg, url.path]
+            process.arguments = ["l", "-slt", "-sccUTF-8", self.passwordArgument(for: password), url.path]
 
             let outPipe = Pipe()
             let errPipe = Pipe()
@@ -126,8 +131,24 @@ class ArchiveManager: ObservableObject {
 
             do {
                 try process.run()
-                let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-                let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+                
+                var outData = Data()
+                var errData = Data()
+                let readGroup = DispatchGroup()
+
+                readGroup.enter()
+                DispatchQueue.global(qos: .userInitiated).async {
+                    outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+                    readGroup.leave()
+                }
+
+                readGroup.enter()
+                DispatchQueue.global(qos: .userInitiated).async {
+                    errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+                    readGroup.leave()
+                }
+
+                readGroup.wait()
                 process.waitUntilExit()
 
                 let output = String(data: outData, encoding: .utf8) ?? ""
@@ -283,7 +304,7 @@ class ArchiveManager: ObservableObject {
 
         return nil
     }
-    
+
     func extract(archiveURL: URL, to destinationURL: URL, selectedIDs: Set<ArchiveItem.ID>, password: String? = nil) {
         guard let binaryURL = Bundle.main.url(forResource: "7zz", withExtension: nil) else {
             self.errorMessage = "7zz datoteka nije pronađena."
@@ -304,8 +325,7 @@ class ArchiveManager: ObservableObject {
             .filter { selectedIDs.contains($0.id) }
             .map { $0.fullPath }
 
-        let passArg = (password != nil && !password!.isEmpty) ? "-p\(password!)" : "-p"
-        var args = ["x", "-y", "-bsp1", "-sccUTF-8", passArg, "-o\(destinationURL.path)", archiveURL.path]
+        var args = ["x", "-y", "-bsp1", "-sccUTF-8", passwordArgument(for: password), "-o\(destinationURL.path)", archiveURL.path]
         
         if !selectedPaths.isEmpty {
             args.append(contentsOf: selectedPaths)
@@ -323,8 +343,7 @@ class ArchiveManager: ObservableObject {
         let tempDir = Self.appTempDirectory.appendingPathComponent(UUID().uuidString)
         try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
 
-        let passArg = (password != nil && !password!.isEmpty) ? "-p\(password!)" : "-p"
-        let args = ["e", "-y", "-sccUTF-8", passArg, "-o\(tempDir.path)", archiveURL.path, item.fullPath]
+        let args = ["e", "-y", "-sccUTF-8", passwordArgument(for: password), "-o\(tempDir.path)", archiveURL.path, item.fullPath]
 
         DispatchQueue.global(qos: .userInitiated).async {
             let process = Process()
@@ -340,11 +359,13 @@ class ArchiveManager: ObservableObject {
                     if process.terminationStatus == 0 && FileManager.default.fileExists(atPath: extractedFileURL.path) {
                         completion(extractedFileURL)
                     } else {
+                        try? FileManager.default.removeItem(at: tempDir)
                         completion(nil)
                     }
                 }
             } catch {
                 DispatchQueue.main.async {
+                    try? FileManager.default.removeItem(at: tempDir)
                     completion(nil)
                 }
             }
@@ -359,8 +380,8 @@ class ArchiveManager: ObservableObject {
         let tempDir = Self.appTempDirectory.appendingPathComponent(UUID().uuidString)
         try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
 
-        let passArg = (password != nil && !password!.isEmpty) ? "-p\(password!)" : "-p"
-        var args = ["x", "-y", "-sccUTF-8", passArg, "-o\(tempDir.path)", archiveURL.path]
+        let extractCommand = (items.count == 1 && !items[0].isFolder) ? "e" : "x"
+        var args = [extractCommand, "-y", "-sccUTF-8", passwordArgument(for: password), "-o\(tempDir.path)", archiveURL.path]
         args.append(contentsOf: items.map { $0.fullPath })
 
         let process = Process()
@@ -372,13 +393,20 @@ class ArchiveManager: ObservableObject {
             process.waitUntilExit()
             if process.terminationStatus == 0 {
                 if items.count == 1, let first = items.first {
-                    return tempDir.appendingPathComponent(first.name)
+                    if !first.isFolder {
+                        return tempDir.appendingPathComponent(first.name)
+                    } else {
+                        return tempDir.appendingPathComponent(first.fullPath)
+                    }
                 }
                 return tempDir
             }
         } catch {
+            try? FileManager.default.removeItem(at: tempDir)
             return nil
         }
+        
+        try? FileManager.default.removeItem(at: tempDir)
         return nil
     }
 
@@ -511,7 +539,8 @@ class ArchiveManager: ObservableObject {
                         } else if errOutput.contains("Unexpected end of data") || errOutput.contains("Headers Error") {
                             self.errorMessage = "Arhiva je nepotpuna ili nedostaje zadnji dio višedijelne arhive."
                         } else {
-                            self.errorMessage = "Operacija završila s greškom (kod \(process.terminationStatus))."
+                            let cleanError = errOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+                            self.errorMessage = "Greška (kod \(process.terminationStatus)): \(cleanError)"
                         }
                     } else {
                         onSuccess?()

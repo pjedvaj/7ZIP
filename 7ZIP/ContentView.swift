@@ -2,6 +2,11 @@ import SwiftUI
 import QuickLookUI
 import UniformTypeIdentifiers
 
+struct CompressTask: Identifiable {
+    let id = UUID()
+    let urls: [URL]
+}
+
 struct ContentView: View {
     @Binding var externalFileURL: URL?
     @StateObject private var manager = ArchiveManager()
@@ -13,8 +18,7 @@ struct ContentView: View {
     @State private var passwordInput: String = ""
     @State private var pendingExtractDestination: URL?
     
-    @State private var showCompressSheet = false
-    @State private var filesToCompress: [URL] = []
+    @State private var compressTask: CompressTask?
     @State private var compressFormat = "7z"
     @State private var compressPassword = ""
     @State private var compressVolumeSize = ""
@@ -149,16 +153,16 @@ struct ContentView: View {
         .sheet(isPresented: $showPasswordPrompt) {
             passwordPromptSheet
         }
-        .sheet(isPresented: $showCompressSheet) {
+        .sheet(item: $compressTask) { task in
             CompressOptionsSheet(
-                itemsCount: filesToCompress.count,
                 format: $compressFormat,
                 password: $compressPassword,
                 volumeSize: $compressVolumeSize,
-                onCancel: { showCompressSheet = false },
+                onCancel: { compressTask = nil },
                 onConfirm: {
-                    showCompressSheet = false
-                    chooseSaveLocationAndCompress()
+                    let urlsToSave = task.urls
+                    compressTask = nil
+                    chooseSaveLocationAndCompress(urls: urlsToSave)
                 }
             )
         }
@@ -206,9 +210,17 @@ struct ContentView: View {
                     .itemProvider {
                         createDragProvider(for: item)
                     }
-                    .contextMenu {
-                        rowContextMenu(for: item)
-                    }
+            }
+        }
+        .contextMenu(forSelectionType: ArchiveItem.ID.self) { items in
+            rowContextMenu(for: items)
+        } primaryAction: { items in
+            if items.count == 1,
+               let firstID = items.first,
+               let item = manager.currentItems.first(where: { $0.id == firstID }),
+               item.isFolder {
+                selection.removeAll()
+                manager.openFolder(item)
             }
         }
         .onKeyPress(.return) {
@@ -219,21 +231,21 @@ struct ContentView: View {
             triggerQuickLook()
             return .handled
         }
-        .onDoubleClick {
-            openSelectedFolder()
-        }
     }
 
     @ViewBuilder
-    private func rowContextMenu(for item: ArchiveItem) -> some View {
+    private func rowContextMenu(for items: Set<ArchiveItem.ID>) -> some View {
         Button("Raspakiraj odabrano...") {
-            if !selection.contains(item.id) {
-                selection = [item.id]
+            if !items.isEmpty {
+                selection = items
             }
             chooseDestinationAndExtract()
         }
         
-        if item.isFolder {
+        if items.count == 1,
+           let firstID = items.first,
+           let item = manager.currentItems.first(where: { $0.id == firstID }),
+           item.isFolder {
             Button("Otvori mapu") {
                 selection.removeAll()
                 manager.openFolder(item)
@@ -243,8 +255,8 @@ struct ContentView: View {
         Divider()
         
         Button("Obriši iz arhive", role: .destructive) {
-            if !selection.contains(item.id) {
-                selection = [item.id]
+            if !items.isEmpty {
+                selection = items
             }
             showDeleteConfirmation = true
         }
@@ -364,16 +376,18 @@ struct ContentView: View {
         let provider = NSItemProvider()
         provider.suggestedName = itemsToDrag.count == 1 ? itemsToDrag[0].name : "Raspakirano"
         
-        provider.registerDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier, visibility: .all) { completion in
+        let contentType: UTType = (itemsToDrag.count == 1 && !itemsToDrag[0].isFolder) ? .data : .folder
+        
+        provider.registerFileRepresentation(forTypeIdentifier: contentType.identifier, fileOptions: .openInPlace, visibility: .all) { completion in
             DispatchQueue.global(qos: .userInitiated).async {
                 if let extractedURL = manager.extractItemsSynchronouslyForDrag(
                     archiveURL: archiveURL,
                     items: itemsToDrag,
                     password: archivePassword.isEmpty ? nil : archivePassword
                 ) {
-                    completion(extractedURL.dataRepresentation, nil)
+                    completion(extractedURL, false, nil)
                 } else {
-                    completion(nil, NSError(domain: "ArchiveDragError", code: 1))
+                    completion(nil, false, NSError(domain: "ArchiveDragError", code: 1))
                 }
             }
             return nil
@@ -491,18 +505,17 @@ struct ContentView: View {
                     password: archivePassword.isEmpty ? nil : archivePassword
                 )
             } else {
-                filesToCompress = panel.urls
                 compressPassword = ""
                 compressVolumeSize = ""
-                showCompressSheet = true
+                compressTask = CompressTask(urls: panel.urls)
             }
         }
     }
 
-    private func chooseSaveLocationAndCompress() {
+    private func chooseSaveLocationAndCompress(urls: [URL]) {
         let panel = NSSavePanel()
-        let defaultName = filesToCompress.count == 1
-            ? filesToCompress[0].deletingPathExtension().lastPathComponent
+        let defaultName = urls.count == 1
+            ? urls[0].deletingPathExtension().lastPathComponent
             : "Arhiva"
         
         panel.nameFieldStringValue = "\(defaultName).\(compressFormat)"
@@ -510,7 +523,7 @@ struct ContentView: View {
         
         if panel.runModal() == .OK, let saveURL = panel.url {
             manager.compress(
-                sources: filesToCompress,
+                sources: urls,
                 to: saveURL,
                 format: compressFormat,
                 password: compressPassword.isEmpty ? nil : compressPassword,
@@ -561,16 +574,14 @@ struct ContentView: View {
                 if archiveExtensions.contains(first.pathExtension.lowercased()) || isSplitPart {
                     openArchive(at: first)
                 } else {
-                    filesToCompress = droppedURLs
                     compressPassword = ""
                     compressVolumeSize = ""
-                    showCompressSheet = true
+                    compressTask = CompressTask(urls: droppedURLs)
                 }
             } else {
-                filesToCompress = droppedURLs
                 compressPassword = ""
                 compressVolumeSize = ""
-                showCompressSheet = true
+                compressTask = CompressTask(urls: droppedURLs)
             }
         }
         return true
@@ -578,22 +589,15 @@ struct ContentView: View {
 }
 
 private struct CompressOptionsSheet: View {
-    let itemsCount: Int
     @Binding var format: String
     @Binding var password: String
     @Binding var volumeSize: String
     let onCancel: () -> Void
     let onConfirm: () -> Void
 
-    private var countText: String {
-        if itemsCount == 1 { return "1 stavka" }
-        if itemsCount >= 2 && itemsCount <= 4 { return "\(itemsCount) stavke" }
-        return "\(itemsCount) stavki"
-    }
-
     var body: some View {
         VStack(spacing: 16) {
-            Text("Nova arhiva (\(countText))")
+            Text("Nova arhiva")
                 .font(.headline)
             
             Picker("Format:", selection: $format) {
@@ -609,11 +613,10 @@ private struct CompressOptionsSheet: View {
             
             Picker("Podijeli na dijelove:", selection: $volumeSize) {
                 Text("Bez dijeljenja").tag("")
-                Text("10 MB").tag("10m")
-                Text("100 MB").tag("100m")
-                Text("500 MB").tag("500m")
-                Text("1 GB").tag("1g")
-                Text("4 GB (FAT32)").tag("4g")
+                Text("1 MB").tag("1m")
+                Text("20 MB").tag("20m")
+                Text("700 MB").tag("700m")
+                Text("4 GB").tag("4g")
             }
             .frame(width: 300)
             
@@ -629,17 +632,20 @@ private struct CompressOptionsSheet: View {
     }
 }
 
-class QuickLookController: NSObject, QLPreviewPanelDataSource {
+class QuickLookController: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegate {
     static let shared = QuickLookController()
     var previewURL: URL?
 
     func preview(url: URL) {
+        cleanupCurrentPreview()
         self.previewURL = url
+        
         if let panel = QLPreviewPanel.shared() {
             if panel.isVisible {
                 panel.reloadData()
             } else {
                 panel.dataSource = self
+                panel.delegate = self
                 panel.makeKeyAndOrderFront(nil)
             }
         }
@@ -652,59 +658,18 @@ class QuickLookController: NSObject, QLPreviewPanelDataSource {
     func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! {
         return previewURL as NSURL?
     }
-}
-
-extension View {
-    func onDoubleClick(perform action: @escaping () -> Void) -> some View {
-        self.background(DoubleClickHandler(action: action))
+    
+    func previewPanelDidClose(_ panel: QLPreviewPanel!) {
+        cleanupCurrentPreview()
     }
-}
-
-private struct DoubleClickHandler: NSViewRepresentable {
-    let action: () -> Void
-
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        context.coordinator.setupMonitor(for: view, action: action)
-        return view
-    }
-
-    func updateNSView(_ nsView: NSView, context: Context) {
-        context.coordinator.action = action
-    }
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator()
-    }
-
-    class Coordinator {
-        var monitor: Any?
-        var action: (() -> Void)?
-
-        func setupMonitor(for view: NSView, action: @escaping () -> Void) {
-            self.action = action
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak view] event in
-                guard let view = view,
-                      let window = view.window,
-                      event.window == window,
-                      event.clickCount == 2 else {
-                    return event
-                }
-                
-                let locationInView = view.convert(event.locationInWindow, from: nil)
-                if view.bounds.contains(locationInView) {
-                    DispatchQueue.main.async {
-                        self.action?()
-                    }
-                }
-                return event
+    
+    private func cleanupCurrentPreview() {
+        if let url = previewURL {
+            let parentDir = url.deletingLastPathComponent()
+            if parentDir.deletingLastPathComponent() == ArchiveManager.appTempDirectory {
+                try? FileManager.default.removeItem(at: parentDir)
             }
-        }
-
-        deinit {
-            if let monitor = monitor {
-                NSEvent.removeMonitor(monitor)
-            }
+            previewURL = nil
         }
     }
 }
